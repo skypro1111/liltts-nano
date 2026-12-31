@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liltts-nano"
+version = "0.1.0"
+description = "Ultra-compact ~1 MB Ukrainian expressive Text-to-Speech (v7.4 Dual-Band + 67 KB C99 WASM SIMD engine)"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.2",
+  "numpy",
+  "huggingface_hub",
+  "num2words",
+]
+
+[project.optional-dependencies]
+stress = ["ukrainian-word-stress"]
+export = ["onnx", "onnxruntime"]
+
+[project.scripts]
+liltts-nano = "liltts_nano.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

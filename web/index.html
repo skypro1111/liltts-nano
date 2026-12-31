@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>liltts-nano v7.4 — Ультрамалий український синтез мовлення (1 МБ · 67 КБ C99 WASM)</title>
+<meta name="description" content="Ультрамалий український синтез мовлення v7.4 Dual-Band на 1,97M параметрів (1,08 МБ 4-біт) із власним 67 КБ C99→WASM SIMD рушієм. 12 емоцій, мікс емоцій, наголоси та логічний акцент. Працює просто у вашому браузері.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%232a44c7'/%3E%3Cg fill='%23ffffff'%3E%3Crect x='6.75' y='13' width='2.5' height='6'/%3E%3Crect x='11' y='9' width='2.5' height='14'/%3E%3Crect x='15.25' y='11' width='2.5' height='10'/%3E%3Crect x='19.5' y='7' width='2.5' height='18'/%3E%3Crect x='23.75' y='13' width='2.5' height='6'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #eef1f5; --surface: #ffffff; --field: #e8ecf2; --line: #d2d8e1; --edge: #77818f;
+  --ink: #12161c; --muted: #525c6b; --accent: #2a44c7; --accent-deep: #1e339c; --on-accent: #ffffff;
+  --good: #17734a; --shade: rgba(20, 30, 50, 0.13);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1216; --surface: #181c23; --field: #232935; --line: #2e3642; --edge: #808a99;
+    --ink: #e8ecf2; --muted: #a3acba; --accent: #9fb2ff; --accent-deep: #bcc9ff; --on-accent: #0c1433;
+    --good: #6fd3a3; --shade: rgba(0, 0, 0, 0.45);
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 var(--sans); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+
+.page { max-width: 44rem; margin: 0 auto; padding: clamp(1.75rem, 6vw, 4rem) clamp(1rem, 4vw, 1.5rem) 3.5rem; }
+.page > * { animation: appear 0.35s ease-out both; }
+@keyframes appear { from { opacity: 0; } }
+
+.intro-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin-bottom: 1rem; }
+.intro svg { display: block; width: 2.5rem; height: 1.75rem; color: var(--ink); }
+.badge { display: inline-flex; align-items: center; padding: 0.18rem 0.62rem; border-radius: 999px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); font: 600 0.78rem var(--mono); color: var(--ink); }
+h1 { margin: 0; font: 750 clamp(1.7rem, 5.6vw, 2.55rem)/1.12 var(--sans); letter-spacing: -0.03em; }
+h1 span { font-size: 0.62em; font-weight: 300; letter-spacing: -0.01em; white-space: nowrap; color: var(--muted); }
+.intro p { max-width: 38rem; margin: 0.9rem 0 0; color: var(--muted); }
+.intro strong { font-weight: 600; color: var(--ink); }
+
+.card, .result { background: var(--surface); border-radius: 12px; box-shadow: 0 1px 2px var(--shade), 0 16px 36px -20px var(--shade); }
+.card { margin-top: 1.75rem; padding: 1.25rem; }
+textarea { display: block; width: 100%; min-height: 9.5rem; padding: 0.95rem 1.05rem; border: 0; border-radius: 8px; background: var(--field); font-size: 1.125rem; line-height: 1.55; resize: vertical; }
+textarea:focus-visible { outline-offset: 0; }
+
+.helper { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.65rem; margin-top: 0.7rem; }
+.helper span { flex: 1 1 15rem; font-size: 0.84rem; line-height: 1.4; color: var(--muted); }
+
+.row { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 1.15rem; }
+.row > span { flex: 0 0 100%; margin-bottom: 0.1rem; }
+.row > span, .controls label, dt { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.row > button, #mark, #focus-btn, #tempo, #tempo-insert, #mix-toggle, .mix-presets > button, .mix-remove {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.375rem; padding: 0 0.8rem;
+  border: 0; border-radius: 6px; background: transparent; box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 0.92rem; white-space: nowrap; transition: background-color 0.15s, box-shadow 0.15s;
+}
+.row > button:hover:enabled, #mark:hover, #focus-btn:hover, #tempo:hover, #tempo-insert:hover, #mix-toggle:hover, .mix-presets > button:hover:enabled, .mix-remove:hover { box-shadow: inset 0 0 0 1px var(--edge); }
+.row > button:disabled, .mix-presets > button:disabled { color: var(--muted); opacity: 0.55; }
+#mark, #focus-btn, #tempo, #tempo-insert, #mix-toggle { box-shadow: inset 0 0 0 1px var(--edge); font-size: 0.88rem; }
+#tempo[aria-expanded="true"], #mix-toggle[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+
+.tempo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; margin-top: 0.7rem; padding: 0.7rem 0.8rem; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.tempo .slider label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.tempo span { flex: 1 1 15rem; font-size: 0.84rem; line-height: 1.4; color: var(--muted); }
+
+.mix-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin-top: 0.75rem; }
+.mix-bar span { flex: 1 1 15rem; font-size: 0.84rem; line-height: 1.4; color: var(--muted); }
+.mix { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 0.65rem; padding: 0.75rem 0.85rem; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.mix-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+.mix-presets > span { flex: 0 0 100%; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.mix-presets > button { min-height: 2rem; padding: 0 0.65rem; font-size: 0.84rem; background: var(--field); box-shadow: none; }
+.mix-rows { display: flex; flex-direction: column; gap: 0.45rem; }
+.mix-row { display: grid; grid-template-columns: 7.5rem minmax(6rem, 1fr) 3.2rem auto; align-items: center; gap: 0.5rem; }
+.mix-row label { font-size: 0.88rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-row input { width: 100%; height: 1.8rem; margin: 0; accent-color: var(--ink); }
+.mix-row output { text-align: right; font: 0.84rem var(--mono); color: var(--muted); }
+.mix-remove { min-height: 1.8rem; padding: 0 0.5rem; font-size: 0.9rem; line-height: 1; }
+.mix-hint { margin: 0; font-size: 0.82rem; line-height: 1.4; color: var(--muted); }
+
+.row > button[aria-pressed] { background: var(--field); box-shadow: none; }
+.row > button[aria-pressed]:hover:enabled { box-shadow: inset 0 0 0 1px var(--edge); }
+.row > button[aria-pressed]::before { content: ""; width: 0.5rem; height: 0.5rem; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.5; }
+.row > button[aria-pressed="true"], .row > button[aria-pressed="true"]:hover:enabled { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
+.row > button[aria-pressed="true"]::before { background: currentColor; opacity: 1; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem 1.6rem; margin: 1.25rem -1.25rem -1.25rem; padding: 1rem 1.25rem 1.2rem; border-top: 1px solid var(--line); }
+.slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; flex: 1 1 11rem; max-width: 15rem; }
+.slider output { font: 0.82rem var(--mono); color: var(--muted); }
+.slider input { grid-column: 1 / -1; width: 100%; height: 2rem; margin: 0; accent-color: var(--ink); }
+.slider input:disabled { opacity: 0.45; }
+#speak { min-width: 10rem; min-height: 3rem; margin-left: auto; padding: 0 1.6rem; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 1.02rem; font-weight: 650; transition: background-color 0.15s; }
+#speak:hover:enabled { background: var(--accent-deep); }
+#speak:disabled { background: var(--field); color: var(--muted); }
+
+.state { margin-top: 1.1rem; padding: 0 0.25rem; }
+#status { min-height: 1.5em; margin: 0; font-size: 0.95rem; }
+.track { display: block; height: 4px; overflow: hidden; border-radius: 1px; background: var(--line); }
+.track > * { display: block; width: 0; height: 100%; background: var(--ink); transition: width 0.2s; }
+#bar { margin-top: 0.5rem; }
+#stages { display: grid; gap: 0.1rem; margin: 0.8rem 0 0; padding: 0; list-style: none; font-size: 0.86rem; color: var(--muted); }
+#stages li { display: grid; grid-template-columns: 1.15rem 11.5rem minmax(2rem, 1fr) 11rem; align-items: center; column-gap: 0.5rem; min-height: 1.9rem; }
+#stages li > * { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#stages li > :first-child { font-family: var(--mono); }
+#stages li > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#stages .run { color: var(--ink); }
+#stages .done > :first-child { color: var(--good); }
+#stages .track > * { background: var(--muted); }
+#stages .run .busy { width: 34%; animation: sweep 1.3s ease-in-out infinite; }
+#stages .done .track > * { width: 100%; background: var(--good); }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+.result { margin-top: 1.4rem; padding: 1.1rem 1.25rem 0.9rem; }
+.playback { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
+audio { flex: 1 1 17rem; min-width: 0; width: 100%; height: 2.5rem; }
+#download { display: inline-flex; align-items: center; min-height: 2.5rem; color: var(--ink); font-size: 0.94rem; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 0.2em; }
+#download:hover { text-decoration-color: currentColor; }
+dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9rem 1.2rem; margin: 1.1rem 0 0; }
+dt { font-size: 0.76rem; }
+dd { margin: 0.15rem 0 0; font: 0.9rem var(--mono); }
+details { margin-top: 0.8rem; }
+summary { padding: 0.55rem 0; font-size: 0.88rem; color: var(--muted); cursor: pointer; }
+summary:hover { color: var(--ink); }
+pre { max-height: 17rem; margin: 0.2rem 0 0.4rem; padding: 0.85rem 1rem; overflow: auto; border-radius: 8px; background: var(--field); font: 0.82rem/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.25rem; margin-top: 2.4rem; }
+.facts div { padding-left: 0.9rem; border-left: 2px solid var(--line); }
+.facts b { display: block; font: 500 1.45rem/1.25 var(--mono); letter-spacing: -0.03em; white-space: nowrap; }
+.facts span { display: block; margin-top: 0.2rem; font-size: 0.84rem; line-height: 1.4; color: var(--muted); }
+footer { max-width: 40rem; margin-top: 2rem; font-size: 0.88rem; color: var(--muted); }
+footer p { margin: 0 0 0.75rem; }
+footer a { color: var(--accent); }
+code { padding: 0.1em 0.36em; border-radius: 4px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: 0.92em var(--mono); white-space: nowrap; }
+
+@media (max-width: 40rem) {
+  .card { padding: 1rem; }
+  textarea { min-height: 10.5rem; padding: 0.85rem 0.9rem; font-size: 1.0625rem; }
+  .controls { margin: 1.1rem -1rem -1rem; padding: 0.9rem 1rem 1rem; }
+  .slider { flex-basis: 100%; max-width: none; }
+  #speak { flex: 1 0 100%; margin-left: 0; }
+  #stages li { grid-template-columns: 1.15rem minmax(0, 1fr) auto; row-gap: 0.2rem; padding: 0.3rem 0; }
+  #stages .track { grid-area: 2 / 1 / 3 / -1; }
+  .result { padding: 1rem 1rem 0.8rem; }
+  dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts { grid-template-columns: 1fr; gap: 0.75rem; }
+  .facts div { display: flex; align-items: baseline; gap: 0.9rem; }
+  .facts b { flex: 0 0 8.4rem; font-size: 1.25rem; }
+  .facts span { margin: 0; }
+}
+@media (pointer: coarse) {
+  .row > button, #mark, #focus-btn { min-height: 2.75rem; padding: 0 0.95rem; }
+  .slider input { height: 2.75rem; }
+  summary { padding: 0.75rem 0; }
+}
+</style>
+<script>
+window.onerror = function(msg, src, line) {
+  var el = document.getElementById("status");
+  if (el) el.textContent = "Помилка JS (рядок " + line + "): " + msg;
+};
+</script>
+</head>
+<body>
+<main class="page">
+  <header class="intro">
+    <div class="intro-top">
+      <svg viewBox="0 0 30 21" aria-hidden="true" fill="currentColor"><rect x="0" y="7.5" width="3" height="6"/><rect x="6.75" y="3" width="3" height="15"/><rect x="13.5" y="5.5" width="3" height="10"/><rect x="20.25" y="0" width="3" height="21"/><rect x="27" y="7.5" width="3" height="6"/></svg>
+      <span class="badge">liltts-nano v7.4 Dual-Band · 1,08 МБ модель · 67 КБ C99 WASM SIMD</span>
+    </div>
+    <h1>liltts-nano <span>ультрамалий синтез мовлення</span></h1>
+    <p>Повноцінна українська TTS-модель на <strong>1,97 млн параметрів</strong> із двосмуговим часовим вокодером <strong>Dual-Band Anti-Metallic HiFiGAN</strong> на <strong>власному 67 КБ C99→WASM SIMD рушії</strong> (0% ONNX Runtime). 12 емоцій, мікс емоцій, сміх, наголоси й логічний акцент — <strong>100% у вашому браузері</strong>.</p>
+  </header>
+
+  <section class="card">
+    <textarea id="text" spellcheck="false" lang="uk" aria-label="Текст для озвучення">Привіт! Я ультрамала українська модель синтезу мовлення на один мегабайт, і я працюю у власному п'ятдесятикілобайтному васм-рушії просто у вашому браузері.</textarea>
+    <div class="helper">
+      <button type="button" id="mark" title="Вставити знак наголосу після голосної, за якою стоїть курсор">´ наголос</button>
+      <button type="button" id="focus-btn" title="Виділити слово для логічного акценту: *слово*">*фокус*</button>
+      <button type="button" id="tempo" aria-expanded="false" aria-controls="tempo-panel" title="Змінити темп частини тексту">темп слів</button>
+      <span>Поставте курсор після голосної для <code>´</code>, виділіть слово для логічного акценту <code>*слово*</code> або зміни темпу.</span>
+    </div>
+    <div class="tempo" id="tempo-panel" hidden>
+      <div class="slider">
+        <label for="tempo-range">Темп виділених слів</label>
+        <output id="tempo-value" for="tempo-range">0.70</output>
+        <input type="range" id="tempo-range" min="0.5" max="2" step="0.05" value="0.7">
+      </div>
+      <button type="button" id="tempo-insert">Вставити тег</button>
+      <span>Виділіть слова в тексті, виберіть темп (1 — без змін, менше — повільніше) і натисніть «Вставити тег»: довкола них з'явиться <code>[speed=0.7]…[/speed]</code>.</span>
+    </div>
+    <div class="row" id="examples" role="group" aria-label="Приклади"><span>Приклади</span></div>
+    <div class="row" id="styles" role="group" aria-label="Емоція"><span>Емоція</span></div>
+    <div class="mix-bar">
+      <button type="button" id="mix-toggle" aria-expanded="false" aria-controls="mix-panel">мікс емоцій</button>
+      <span>Змішайте кілька емоцій з різною вагою (додатною або від'ємною).</span>
+    </div>
+    <div class="mix" id="mix-panel" hidden>
+      <div class="mix-presets" id="mix-presets" role="group" aria-label="Готові мікси"><span>Готові мікси</span></div>
+      <div class="mix-rows" id="mix-rows"></div>
+      <p class="mix-hint" id="mix-hint">Натискайте кілька емоцій угорі, щоб додати їх у мікс. Від'ємна вага прибирає риси емоції.</p>
+    </div>
+    <div class="controls">
+      <div class="slider">
+        <label for="strength">Сила емоції</label>
+        <output id="strength-value" for="strength">1.00</output>
+        <input type="range" id="strength" min="0" max="2" step="0.25" value="1" disabled>
+      </div>
+      <div class="slider">
+        <label for="speed">Темп</label>
+        <output id="speed-value" for="speed">1.00</output>
+        <input type="range" id="speed" min="0.7" max="1.4" step="0.05" value="1">
+      </div>
+      <button type="button" id="speak" disabled>Озвучити</button>
+    </div>
+  </section>
+
+  <div class="state">
+    <p id="status" role="status">Завантаження…</p>
+    <div class="track" id="bar" hidden><span></span></div>
+    <ul id="stages" aria-label="Етапи завантаження"></ul>
+  </div>
+
+  <section class="result" id="result" hidden>
+    <div class="playback">
+      <audio id="audio" controls playsinline></audio>
+      <a id="download" download="liltts-nano.wav">Завантажити WAV</a>
+    </div>
+    <dl>
+      <div><dt>Аудіо</dt><dd id="m-audio">–</dd></div>
+      <div><dt>Час генерації</dt><dd id="m-time">–</dd></div>
+      <div><dt>Швидкість</dt><dd id="m-speed">–</dd></div>
+      <div><dt>Емоція</dt><dd id="m-style">–</dd></div>
+    </dl>
+    <details>
+      <summary>Як модель прочитала текст (ˈ наголос, *логічний фокус*)</summary>
+      <pre id="phonemes"></pre>
+    </details>
+  </section>
+
+  <section class="facts">
+    <div><b>1 970 350</b><span>параметрів, разом із вокодером</span></div>
+    <div><b>1,15 МБ</b><span>модель (1,08 МБ) + рушій (67 КБ)</span></div>
+    <div><b>12 емоцій</b><span>жіночий голос Siren, 24 кГц</span></div>
+  </section>
+
+  <footer>
+    <p>Замість 11 МБ ONNX Runtime тут працює <strong>власний 67 КБ C99→WASM SIMD рушій</strong> + <strong>1,08 МБ</strong> 4-бітних ваг (разом лише <code>1,15 МБ</code>, старт за частку секунди!). Додатково підвантажується словник українських наголосів (5,36 МБ, кешується браузером) — працює навіть у вбудованому браузері Telegram і на мобільних без Web Workers.</p>
+    <p>Архітектура <strong>v7.4 Dual-Band</strong>: 4-шаровий RoPE-енкодер із <code>AutoFocus</code> → предиктор тривалостей → 4-кроковий Pitch+VUV Flow із CFG → 6-шаровий Shuffle-ConvNeXt → двосмуговий часовий вокодер (<code>Nearest 4× + Conv1d + SiLU</code> до 4,8 кГц + стохастичний шейпер 4,8–12 кГц через комплементарний Kaiser FIR, 0% iSTFT, 0% ConvTranspose).</p>
+    <p>Виділяйте слова зірочками <code>*слово*</code> для логічного акценту (наприклад, <code>*Я* цього не казала</code> vs <code>Я *цього* не казала</code>), а наголос виправляйте кнопкою «´ наголос» (<code>за́мок</code> і <code>замо́к</code>). Сміх пишеться прямо в тексті: <code>ха-ха-ха</code>.</p>
+    <p>Ліцензія Apache 2.0 · <a href="https://huggingface.co/spaces/skypro1111/liltts" target="_blank" rel="noopener">Велика модель liltts v2 (16,8M)</a> · <a href="https://huggingface.co/datasets/skypro1111/ukrainian_emotional_dataset" target="_blank" rel="noopener">Датасет (HF)</a> · <a href="https://tts.skravchenko.dev/" target="_blank" rel="noopener">tts.skravchenko.dev</a></p>
+  </footer>
+</main>
+
+<script src="uk-frontend.js?v=2"></script>
+<script>
+(() => {
+"use strict";
+
+const SR = 24000;
+const VERSION = "v74-dualband-2";
+const CACHE_NAME = "liltts-nano-c99wasm";
+const SIGN_TOKEN = new URLSearchParams(location.search).get("__sign") || "";
+function withSign(u) {
+  if (!SIGN_TOKEN) return u;
+  try {
+    const url = new URL(u, location.href);
+    if (url.origin === location.origin && !url.searchParams.has("__sign")) url.searchParams.set("__sign", SIGN_TOKEN);
+    return url.href;
+  } catch (e) { return u; }
+}
+
+const EXAMPLES = [
+  ["Привітання", "Привіт! Я ультрамала українська модель синтезу мовлення на один мегабайт, і я працюю у власному п'ятдесятикілобайтному васм-рушії просто у вашому браузері.", null],
+  ["Числа", "Зустріч перенесли на 14:30, 1-го квітня, тож у нас лишилося близько 45 хвилин. Квиток ко́штує 250 грн.", null],
+  ["Відпустка", "Ура, нам нарешті погодили відпустку! Пакуй валізи, завтра їдемо до мо́ря.", "happy"],
+  ["Та ти шо?!", "Та ти шо?! Воно важить лише один мегабайт і говорить з емоціями?!", "surprised"],
+  ["Лист", "Я так довго чекала на цей лист, а він так і не прийшов.", "sad"],
+  ["Злість", "Я вже тричі тобі казала, що так робити не можна! Скільки можна повторювати!", "angry"],
+  ["Обережно!", "Стій! Повернися негайно, ти забув ключі!", "shouting"],
+  ["Сарказм", "О, чудово, знову дощ. Саме те, про що я мріяла у свій єдиний вихідний.", "sarcastic"],
+  ["Шепіт", "Тихо, нікому не кажи, це наша маленька таємниця.", "whispers"],
+  ["Сміх", "Ха-ха-ха! Це найсмішніша історія за весь тиждень, я аж не можу!", "laughing"],
+  ["За́мок / замо́к", "За́мок на горі зачинили на новий замо́к.", null],
+  ["Логічний фокус", "*Я* цього тобі не казала — запитай у нього! А я казала *зовсім* інше.", null],
+  ["Темп", "[speed=0.7]Спочатку все було тихо і спокійно.[/speed] [speed=1.35]А потім ми глянули на годинник і щодуху побігли на потяг![/speed]", null],
+];
+const NO_STYLE = "без емоції";
+const STYLES = [
+  ["happy", "радість"], ["excited", "захват"], ["laughing", "сміх"], ["surprised", "подив"],
+  ["curious", "цікавість"], ["thoughtful", "задума"], ["sad", "сум"], ["annoyed", "роздратування"],
+  ["angry", "злість"], ["shouting", "крик"], ["sarcastic", "сарказм"], ["whispers", "шепіт"],
+];
+const MIX_PRESETS = [
+  ["злість + шепіт", { angry: 0.9, whispers: 0.8 }, 1.2],
+  ["ніжний шепіт", { happy: 0.7, whispers: 0.7 }, 1.2],
+  ["іронічний сум", { sarcastic: 0.8, sad: 0.5 }, 1.2],
+  ["радість + захват", { happy: 0.7, excited: 0.7 }, 1.2],
+];
+const STAGES = [
+  ["engine", "Рушій C99 WASM (67 КБ)"],
+  ["model", "Ваги v7.4 Dual-Band (1,08 МБ)"],
+  ["dictionary", "Словник наголосів (5,36 МБ)"],
+];
+const ACUTE = "́";
+
+const at = (id) => document.getElementById(id);
+const text = at("text"), speakBtn = at("speak"), strength = at("strength"), speed = at("speed");
+const statusLine = at("status"), bar = at("bar"), stageList = at("stages"), audioEl = at("audio"), dlEl = at("download");
+
+let meta = null, wasmEx = null, symToId = new Map(), styleIds = new Map(), whisperIdx = -1;
+let ready = false, busy = false, clipUrl = null, dictLoaded = false;
+let styleTag = null, mixMode = false;
+const mixWeights = new Map();
+
+function show(msg, prog) {
+  statusLine.textContent = msg;
+  bar.hidden = prog === undefined;
+  if (prog !== undefined) bar.firstElementChild.style.width = Math.round(prog * 100) + "%";
+}
+function pill(label, fn) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = fn; return b;
+}
+function press(btns, chosen) {
+  for (const b of btns) b.setAttribute("aria-pressed", b === chosen ? "true" : "false");
+}
+const styleLabel = (tag) => (STYLES.find(([k]) => k === tag) || [tag, tag])[1];
+const fmtW = (v) => (v >= 0 ? `+${v.toFixed(1)}` : `−${Math.abs(v).toFixed(1)}`);
+
+const megabytes = (bytes) => (bytes / 1e6).toFixed(2).replace(".", ",");
+const stages = STAGES.map(([key, name]) => {
+  const mk = (cls) => { const el = document.createElement("span"); el.className = cls; return el; };
+  const row = document.createElement("li"), sign = mk("sign"), title = mk("name"), track = mk("track"), fill = mk("fill"), note = mk("note");
+  title.textContent = name; track.append(fill);
+  for (const ch of [sign, title, track, note]) row.append(ch);
+  stageList.append(row);
+  return { key, row, sign, fill, note, state: "wait", received: 0, total: 0, since: 0, took: 0 };
+});
+function setStage(key, state, received, total) {
+  const st = stages.find((s) => s.key === key);
+  if (!st) return;
+  const now = performance.now();
+  if (st.state === "wait") st.since = now;
+  if (state === "done" && st.state !== "done") st.took = now - st.since;
+  st.state = state;
+  if (total) st.total = total;
+  if (received !== undefined) st.received = received;
+  st.row.className = st.state;
+  const dl = st.state === "run" && st.total > 0 && st.received > 0 && st.received < st.total;
+  st.fill.className = st.state === "run" && !dl ? "fill busy" : "fill";
+  st.fill.style.width = dl ? Math.round((st.received / st.total) * 100) + "%" : "";
+  if (st.state === "wait") { st.sign.textContent = "·"; st.note.textContent = "очікує"; }
+  else if (st.state === "done") { st.sign.textContent = "✓"; st.note.textContent = `готово · ${(st.took / 1000).toFixed(2)} с`; }
+  else { st.sign.textContent = "›"; st.note.textContent = dl ? `${megabytes(st.received)} / ${megabytes(st.total)} МБ` : "завантаження…"; }
+}
+stages.forEach((s) => setStage(s.key, "wait"));
+
+const plainBtn = pill(NO_STYLE, () => chooseStyle(null));
+const styleBtns = STYLES.map(([tag, label]) => {
+  const b = pill(label, () => chooseStyle(tag)); b.dataset.tag = tag; return b;
+});
+for (const b of [plainBtn, ...styleBtns]) at("styles").append(b);
+
+const mixRows = new Map();
+for (const [tag, label] of STYLES) {
+  const row = document.createElement("div"); row.className = "mix-row"; row.hidden = true;
+  const lb = document.createElement("label"); lb.textContent = label;
+  const sl = document.createElement("input"); sl.type = "range"; sl.min = "-1"; sl.max = "1"; sl.step = "0.1"; sl.value = "1";
+  const out = document.createElement("output"); out.textContent = "+1.0";
+  sl.oninput = () => { const v = Number(sl.value); mixWeights.set(tag, v); out.textContent = fmtW(v); };
+  const rm = pill("×", () => { mixWeights.delete(tag); renderMix(); }); rm.className = "mix-remove";
+  row.append(lb, sl, out, rm); at("mix-rows").append(row);
+  mixRows.set(tag, { row, sl, out });
+}
+function renderMix() {
+  if (!mixMode) return;
+  plainBtn.setAttribute("aria-pressed", mixWeights.size === 0 ? "true" : "false");
+  for (const b of styleBtns) b.setAttribute("aria-pressed", mixWeights.has(b.dataset.tag) ? "true" : "false");
+  for (const [tag, it] of mixRows) {
+    const on = mixWeights.has(tag); it.row.hidden = !on;
+    if (on) { const v = mixWeights.get(tag); it.sl.value = String(v); it.out.textContent = fmtW(v); }
+  }
+  strength.disabled = mixWeights.size === 0;
+}
+function setMixMode(on) {
+  mixMode = Boolean(on);
+  at("mix-panel").hidden = !mixMode;
+  at("mix-toggle").setAttribute("aria-expanded", String(mixMode));
+  if (mixMode) { if (mixWeights.size === 0 && styleTag) mixWeights.set(styleTag, 1); renderMix(); }
+  else { const first = Array.from(mixWeights.keys())[0] || null; mixWeights.clear(); chooseStyle(first); }
+}
+at("mix-toggle").onclick = () => setMixMode(!mixMode);
+for (const [label, wts, lvl] of MIX_PRESETS) {
+  at("mix-presets").append(pill(label, () => {
+    mixWeights.clear();
+    for (const [k, v] of Object.entries(wts)) mixWeights.set(k, v);
+    strength.value = String(lvl); at("strength-value").textContent = lvl.toFixed(2);
+    setMixMode(true);
+  }));
+}
+function chooseStyle(tag) {
+  if (mixMode) {
+    if (tag === null) mixWeights.clear();
+    else if (mixWeights.has(tag)) mixWeights.delete(tag);
+    else mixWeights.set(tag, 1);
+    renderMix(); return;
+  }
+  styleTag = tag;
+  strength.disabled = styleTag === null;
+  const idx = STYLES.findIndex(([k]) => k === styleTag);
+  press([plainBtn, ...styleBtns], idx < 0 ? plainBtn : styleBtns[idx]);
+}
+chooseStyle(null);
+
+for (const [label, ex, tag] of EXAMPLES) {
+  at("examples").append(pill(label, () => {
+    text.value = ex; if (mixMode) setMixMode(false); chooseStyle(tag); text.focus();
+  }));
+}
+at("mark").onclick = () => { text.setRangeText(ACUTE, text.selectionStart, text.selectionEnd, "end"); text.focus(); };
+at("focus-btn").onclick = () => {
+  const s = text.selectionStart, e = text.selectionEnd, sel = text.value.slice(s, e);
+  text.setRangeText("*" + sel + "*", s, e, "end");
+  if (!sel) text.selectionStart = text.selectionEnd = s + 1;
+  text.focus();
+};
+at("tempo").onclick = () => {
+  const p = at("tempo-panel"); p.hidden = !p.hidden; at("tempo").setAttribute("aria-expanded", String(!p.hidden));
+};
+at("tempo-range").oninput = () => { at("tempo-value").textContent = Number(at("tempo-range").value).toFixed(2); };
+at("tempo-insert").onclick = () => {
+  const s = text.selectionStart, e = text.selectionEnd, sel = text.value.slice(s, e);
+  const open = `[speed=${Number(at("tempo-range").value)}]`;
+  text.setRangeText(open + sel + "[/speed]", s, e, "end");
+  if (!sel) text.selectionStart = text.selectionEnd = s + open.length;
+  text.focus();
+};
+strength.oninput = () => { at("strength-value").textContent = Number(strength.value).toFixed(2); };
+speed.oninput = () => { at("speed-value").textContent = Number(speed.value).toFixed(2); };
+text.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !speakBtn.disabled) { e.preventDefault(); synthesize(); }
+});
+
+// --- Sentence splitting & tag parsing (ZERO lookbehind + preserves laughter inside sentence!) ---
+const squeezed = (s) => s.replace(/\s+/g, "");
+const CAP_OR_NUM = /^[A-ZА-ЯІЇЄҐ0-9]/;
+const LAUGH_WORD = /^х[ае]?(?:-х[ае]?)*$/i;
+function isLaughter(sentence) {
+  const words = sentence.split(" ").map((w) => w.replace(/^[^A-Za-zА-Яа-яІіЇїЄєҐґ]+|[^A-Za-zА-Яа-яІіЇїЄєҐґ]+$/g, "")).filter(Boolean);
+  return words.length > 0 && words.every((w) => LAUGH_WORD.test(w));
+}
+function splitSentences(raw) {
+  const cleaned = raw.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  const tailStripped = cleaned.replace(/["'”’\)\]»*]+$/g, "");
+  const closed = /[.!?…,;:]$/.test(tailStripped) ? cleaned : cleaned + ".";
+  const words = closed.split(" ");
+  const rawSents = []; let cur = [];
+  for (let i = 0; i < words.length; i++) {
+    cur.push(words[i]);
+    const wClean = words[i].replace(/["'”’\)\]»*]+$/g, "");
+    const endsSent = /[.!?…]$/.test(wClean);
+    const nextW = i + 1 < words.length ? words[i + 1].replace(/^["'(\[]*\*?/, "") : "";
+    if (endsSent && (i + 1 === words.length || CAP_OR_NUM.test(nextW))) {
+      const s = cur.join(" ").trim();
+      if (/[A-Za-zА-Яа-яІіЇїЄєҐґ0-9]/.test(s)) rawSents.push(s);
+      cur = [];
+    }
+  }
+  if (cur.length) {
+    const s = cur.join(" ").trim();
+    if (/[A-Za-zА-Яа-яІіЇїЄєҐґ0-9]/.test(s)) rawSents.push(s);
+  }
+  // Never leave written laughter ("Ха-ха-ха!") isolated as a standalone sentence!
+  const results = [];
+  let prefix = "", joinNext = false;
+  for (const s of rawSents) {
+    if (isLaughter(s)) {
+      if (results.length) { results[results.length - 1] += " " + s; joinNext = true; }
+      else { prefix = prefix ? prefix + " " + s : s; }
+    } else if (joinNext) {
+      results[results.length - 1] += " " + s; joinNext = false;
+    } else {
+      results.push(prefix ? prefix + " " + s : s); prefix = "";
+    }
+  }
+  const merged = results.length || !prefix ? results : [prefix];
+  // Cap overly long sentences (>135 chars) cleanly at commas/dashes (zero lookbehind!)
+  const out = [];
+  for (const s of merged) {
+    if (s.length <= 135) { out.push(s); continue; }
+    const parts = s.replace(/([,;:—])\s+/g, "$1\u0001").split("\u0001");
+    if (parts.length > 1) {
+      let acc = "";
+      for (const p of parts) {
+        if (acc && (acc.length + p.length > 125)) { out.push(acc); acc = p; }
+        else acc = acc ? acc + " " + p : p;
+      }
+      if (acc) out.push(acc);
+    } else {
+      out.push(s);
+    }
+  }
+  return out;
+}
+function parseTags(raw) {
+  const speedChanges = [], focusChanges = [], stack = [1];
+  let plain = "", seen = 0, inFocus = false, last = 0, m;
+  const re = /\[(?:speed=([0-9]*\.?[0-9]+)|(\/speed))\]|\*/giu;
+  while ((m = re.exec(raw)) !== null) {
+    const btw = raw.slice(last, m.index); plain += btw; seen += squeezed(btw).length; last = m.index + m[0].length;
+    if (m[0] === "*") { inFocus = !inFocus; focusChanges.push([seen, inFocus ? 1 : 0]); }
+    else if (m[2]) { if (stack.length > 1) stack.pop(); speedChanges.push([seen, stack[stack.length - 1]]); }
+    else { const f = Math.min(4, Math.max(0.25, Number(m[1]) || 1)); stack.push(f); speedChanges.push([seen, f]); }
+  }
+  return { plain: plain + raw.slice(last), speedChanges, focusChanges };
+}
+function buildUtterance(piece, first, speedChanges, focusChanges) {
+  const stop = first + squeezed(piece).length;
+  const events = []; let sp0 = 1, fo0 = 0;
+  for (const [atPos, v] of speedChanges) { if (atPos <= first) sp0 = v; else if (atPos < stop) events.push({ at: atPos - first, k: "s", v }); }
+  for (const [atPos, v] of focusChanges) { if (atPos <= first) fo0 = v; else if (atPos < stop) events.push({ at: atPos - first, k: "f", v }); }
+  events.sort((a, b) => a.at - b.at);
+  let marked = "", cnt = 0, ni = 0; const markEv = [];
+  for (const ch of piece) {
+    if (!/\s/.test(ch)) {
+      while (ni < events.length && events[ni].at === cnt) { marked += UkFrontend.MARK; markEv.push(events[ni]); ni++; }
+      cnt++;
+    }
+    marked += ch;
+  }
+  let ph;
+  try { ph = UkFrontend.phonemize(marked); } catch (e) { return null; }
+  const Lraw = ph.symbols.length;
+  const rSp = new Float32Array(Lraw).fill(sp0), rFo = new Float32Array(Lraw).fill(fo0);
+  let cSp = sp0, cFo = fo0, ei = 0;
+  const marks = ph.marks || [];
+  for (let i = 0; i < Lraw; i++) {
+    while (ei < marks.length && marks[ei] <= i) { if (markEv[ei].k === "s") cSp = markEv[ei].v; else cFo = markEv[ei].v; ei++; }
+    rSp[i] = cSp; rFo[i] = cFo;
+  }
+  const ids = [], stress = [], focus = [], factors = [], syms = [];
+  const spId = meta.spId;
+  for (let i = 0; i < Lraw; i++) {
+    const sym = ph.symbols[i];
+    let tid = symToId.get(sym);
+    if (tid === undefined) {
+      const base = sym.replace(/[ːʲ]+$/u, "");
+      if (base && symToId.has(base)) tid = symToId.get(base);
+    }
+    if (tid === undefined) continue;
+    if (tid === spId && ids.length > 0 && ids[ids.length - 1] === spId) continue;
+    const isSpec = sym === "<bos>" || sym === "<eos>" || sym === "<sp>" || /^[.,!?:—…]$/.test(sym);
+    ids.push(tid); stress.push(ph.stress[i] ? 1 : 0); focus.push(isSpec ? 0 : rFo[i]); factors.push(rSp[i]); syms.push(sym);
+  }
+  const t = piece.trim().replace(/["'»”)*]+$/g, "");
+  const isQ = (t.endsWith("?") || t.endsWith("?!") || t.endsWith("!?")) ? 1 : 0;
+  const isE = (t.endsWith("!") || t.endsWith("?!") || t.endsWith("!?")) ? 1 : 0;
+  return { ids, stress, focus, factors, symbols: syms, isQ, isE };
+}
+
+function runWasmUtterance(utt, emoVec, globalSpeed, seed) {
+  const L = Math.min(utt.ids.length, 512);
+  let mem32 = new Int32Array(wasmEx.memory.buffer);
+  let memF = new Float32Array(wasmEx.memory.buffer);
+  const pTok = wasmEx.wasm_ptr_toks() >> 2;
+  const pStr = wasmEx.wasm_ptr_stress() >> 2;
+  const pFoc = wasmEx.wasm_ptr_focus() >> 2;
+  const pFac = wasmEx.wasm_ptr_factors() >> 2;
+  const pEmo = wasmEx.wasm_ptr_emo() >> 2;
+  for (let i = 0; i < L; i++) {
+    mem32[pTok + i] = utt.ids[i];
+    mem32[pStr + i] = utt.stress[i];
+    memF[pFoc + i] = utt.focus[i];
+    memF[pFac + i] = utt.factors[i];
+  }
+  for (let i = 0; i < emoVec.length; i++) memF[pEmo + i] = emoVec[i];
+  const outPtr = wasmEx.wasm_synthesize(L, utt.isQ, utt.isE, globalSpeed, whisperIdx, seed >>> 0);
+  const outLen = wasmEx.wasm_get_out_len();
+  return Float32Array.from(new Float32Array(wasmEx.memory.buffer, outPtr, outLen));
+}
+
+function encodeWavBytes(samples, rate) {
+  const buf = new ArrayBuffer(44 + 2 * samples.length);
+  const v = new DataView(buf);
+  const w4 = (o, s) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w4(0, "RIFF"); v.setUint32(4, 36 + 2 * samples.length, true); w4(8, "WAVE");
+  w4(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, 2 * rate, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w4(36, "data"); v.setUint32(40, 2 * samples.length, true);
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  const gain = peak > 0.99 ? 0.99 / peak : 1.0;
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i] * gain));
+    v.setInt16(44 + 2 * i, Math.trunc(x * 32767), true);
+  }
+  return new Uint8Array(buf);
+}
+
+async function synthesize() {
+  if (!ready || busy) return;
+  const raw = text.value.trim();
+  if (!raw) return;
+  busy = true; speakBtn.disabled = true;
+  const t0 = performance.now();
+  try {
+    const { plain, speedChanges, focusChanges } = parseTags(raw);
+    const sentences = splitSentences(plain);
+    const flat = squeezed(plain);
+    const emoVec = new Float32Array(meta.styles.length);
+    const strVal = Number(strength.value);
+    let reqStyle = NO_STYLE, reqSlug = "plain";
+    if (mixMode && mixWeights.size > 0) {
+      const parts = [], slugs = [];
+      for (const [k, v] of mixWeights) {
+        if (styleIds.has(k) && Math.abs(v) > 1e-6) {
+          emoVec[styleIds.get(k)] = v * strVal;
+          parts.push(`${styleLabel(k)} ${fmtW(v)}`);
+          slugs.push(k);
+        }
+      }
+      if (parts.length) { reqStyle = parts.join(", "); reqSlug = slugs.join("-"); }
+    } else if (styleTag && styleIds.has(styleTag)) {
+      emoVec[styleIds.get(styleTag)] = strVal;
+      reqStyle = styleLabel(styleTag);
+      reqSlug = styleTag;
+    }
+
+    const laughIdx = styleIds.has("laughing") ? styleIds.get("laughing") : -1;
+    const happyIdx = styleIds.has("happy") ? styleIds.get("happy") : -1;
+    const hasWrittenLaugh = (s) => /(?:^|[\s,!.?;:—(«"'])(?:х[ае]?(?:-х[ае]?)+|хаха+|хехе+)/i.test(s);
+
+    const chunks = [], phLines = [];
+    let after = 0;
+    for (let i = 0; i < sentences.length; i++) {
+      show(`Озвучую речення ${i + 1} з ${sentences.length}…`, i / Math.max(sentences.length, 1));
+      await new Promise((r) => setTimeout(r, 0));
+      const core = squeezed(sentences[i]);
+      let first = flat.indexOf(core, after);
+      if (first < 0) first = after;
+      after = first + core.length;
+      const utt = buildUtterance(sentences[i], first, speedChanges, focusChanges);
+      if (!utt) continue;
+      phLines.push(utt.symbols.map((s, k) => {
+        let str = utt.stress[k] ? "ˈ" + s : s;
+        return utt.focus[k] > 0.5 ? "*" + str + "*" : str;
+      }).join(" "));
+      // Safe laughing conditioning: plain text without "ха-ха" gets smiling/chuckling blend so speech never garbles!
+      const sentEmo = new Float32Array(emoVec);
+      if (laughIdx >= 0 && sentEmo[laughIdx] > 0.05) {
+        const lv = sentEmo[laughIdx];
+        if (hasWrittenLaugh(sentences[i])) {
+          sentEmo[laughIdx] = Math.min(lv * 0.85, 1.05);
+          if (happyIdx >= 0) sentEmo[happyIdx] += lv * 0.20;
+        } else {
+          sentEmo[laughIdx] = Math.min(lv * 0.45, 0.55);
+          if (happyIdx >= 0) sentEmo[happyIdx] += lv * 0.55;
+        }
+      }
+      chunks.push(runWasmUtterance(utt, sentEmo, Number(speed.value), 42 + i * 100));
+    }
+    if (!chunks.length) { show("У цьому тексті немає нічого, що можна прочитати українською."); return; }
+
+    const gap = Math.round(0.12 * SR);
+    let tot = 0;
+    for (let i = 0; i < chunks.length; i++) tot += chunks[i].length + (i > 0 ? gap : 0);
+    const full = new Float32Array(tot);
+    let off = 0;
+    for (let i = 0; i < chunks.length; i++) { if (i > 0) off += gap; full.set(chunks[i], off); off += chunks[i].length; }
+
+    const wavBytes = encodeWavBytes(full, SR);
+    if (clipUrl && clipUrl.startsWith("blob:")) URL.revokeObjectURL(clipUrl);
+    clipUrl = URL.createObjectURL(new Blob([wavBytes], { type: "audio/wav" }));
+    audioEl.src = clipUrl;
+    audioEl.load();
+    dlEl.href = clipUrl;
+    dlEl.download = `liltts-nano-${reqSlug}.wav`;
+    try { const p = audioEl.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+
+    const dt = (performance.now() - t0) / 1000;
+    const sec = full.length / SR;
+    at("m-audio").textContent = `${sec.toFixed(1)} с`;
+    at("m-time").textContent = `${dt.toFixed(2)} с`;
+    at("m-speed").textContent = `${(sec / dt).toFixed(1)}× реального часу`;
+    at("m-style").textContent = reqStyle;
+    at("phonemes").textContent = phLines.join("\n");
+    at("result").hidden = false;
+
+    let pk = 0, sq = 0;
+    for (let i = 0; i < full.length; i++) { pk = Math.max(pk, Math.abs(full[i])); sq += full[i] * full[i]; }
+    window.lastClip = { style: reqStyle, seconds: sec, samples: full.length, peak: pk, rms: Math.sqrt(sq / full.length), genSec: dt, rtMult: sec / dt, phonemes: phLines };
+    show("Готово.");
+  } catch (err) {
+    show("Помилка: " + (err && err.message ? err.message : String(err)));
+  } finally {
+    busy = false; speakBtn.disabled = false;
+  }
+}
+speakBtn.onclick = synthesize;
+
+// --- Fast cached fetch with progress ---
+async function fetchCached(path, stageKey, expected) {
+  const keyUrl = `${path}?v=${VERSION}`;
+  let cache = null;
+  try {
+    cache = await caches.open(CACHE_NAME);
+    const hit = await cache.match(keyUrl);
+    if (hit) {
+      const buf = new Uint8Array(await hit.arrayBuffer());
+      setStage(stageKey, "run", buf.length, expected || buf.length);
+      return buf;
+    }
+  } catch (e) { cache = null; }
+
+  const resp = await fetch(withSign(keyUrl));
+  if (!resp.ok) throw new Error(`${path}: HTTP ${resp.status}`);
+  const total = expected || Number(resp.headers.get("Content-Length")) || 0;
+  if (!resp.body || !resp.body.getReader) {
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    setStage(stageKey, "run", buf.length, total || buf.length);
+    if (cache) cache.put(keyUrl, new Response(buf)).catch(() => {});
+    return buf;
+  }
+  const reader = resp.body.getReader();
+  let buf = new Uint8Array(total || (1 << 18)), got = 0, lastTick = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (got + value.length > buf.length) {
+      const big = new Uint8Array(Math.max(buf.length * 2, got + value.length));
+      big.set(buf.subarray(0, got)); buf = big;
+    }
+    buf.set(value, got); got += value.length;
+    const now = performance.now();
+    if (now - lastTick > 80 || got >= total) { lastTick = now; setStage(stageKey, "run", got, total); }
+  }
+  const out = got === buf.length ? buf : buf.slice(0, got);
+  if (cache) cache.put(keyUrl, new Response(out)).catch(() => {});
+  return out;
+}
+
+async function init() {
+  const t0 = performance.now();
+  try {
+    const metaResp = await fetch(withSign(`model/v74_meta.json?v=${VERSION}`), { cache: "no-store" });
+    if (!metaResp.ok) throw new Error(`v74_meta.json: ${metaResp.status}`);
+    meta = await metaResp.json();
+    symToId = new Map(meta.vocab.map((s, i) => [s, i]));
+    styleIds = new Map(meta.styles.map((t, i) => [t, i]));
+    whisperIdx = meta.styles.indexOf("whispers");
+
+    setStage("engine", "run", 0, 68187);
+    const wasmBytes = await fetchCached("model/liltts_v74.wasm", "engine", 68187);
+    const { instance } = await WebAssembly.instantiate(wasmBytes);
+    wasmEx = instance.exports;
+    setStage("engine", "done");
+
+    setStage("model", "run", 0, meta.binBytes || 1133407);
+    const weightBytes = await fetchCached("model/v74_weights.bin", "model", meta.binBytes || 1133407);
+    const ptr = wasmEx.wasm_alloc_packed(weightBytes.length);
+    new Uint8Array(wasmEx.memory.buffer, ptr, weightBytes.length).set(weightBytes);
+    const rc = wasmEx.wasm_load_weights(ptr, weightBytes.length, meta.f0Mu, meta.f0Sd, meta.spId, meta.styles.length);
+    if (rc !== 0) throw new Error("wasm_load_weights rc=" + rc);
+    setStage("model", "done");
+
+    // Unlock speaking immediately while stress dictionary finishes loading!
+    ready = true;
+    speakBtn.disabled = false;
+    show(`Модель готова (${((performance.now() - t0) / 1000).toFixed(2)} с), довантажую словник наголосів…`);
+
+    setStage("dictionary", "run", 0, 5360957);
+    const gz = await fetchCached("model/stress.bin.gz", "dictionary", 5360957);
+    if (typeof DecompressionStream !== "undefined") {
+      const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"));
+      const raw = new Uint8Array(await new Response(stream).arrayBuffer());
+      UkFrontend.install(raw);
+      dictLoaded = true;
+    }
+    setStage("dictionary", "done");
+
+    const loadSec = (performance.now() - t0) / 1000;
+    window.loadSeconds = loadSec;
+    window.dictLoaded = dictLoaded;
+    show(`Готово за ${loadSec.toFixed(2)} с (v7.4 Dual-Band · 67 КБ C99 WASM SIMD).`);
+    setTimeout(() => { stageList.hidden = true; }, 2200);
+  } catch (err) {
+    show("Помилка завантаження: " + (err && err.message ? err.message : String(err)));
+  }
+}
+init();
+})();
+</script>
+</body>
+</html>
