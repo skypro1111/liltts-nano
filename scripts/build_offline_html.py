@@ -13,11 +13,11 @@ import os
 
 def build_wasm_html(meta: dict, wasm_b64: str, weights_b64: str, uk_js: str, stress_b64: str | None) -> str:
     has_dict = stress_b64 is not None
-    badge = "v7.4 Dual-Band Offline WASM (67 КБ) · автонаголос" if has_dict else "v7.4 Dual-Band Offline WASM (67 КБ) · 1,6 МБ"
+    badge = "v7.6 Zero-Click H+N Offline WASM (78 КБ) · автонаголос" if has_dict else "v7.6 Zero-Click H+N Offline WASM (78 КБ) · 1,7 МБ"
     note = (
-        "Повна автономна версія <strong>v7.4 Dual-Band</strong> на власному <strong>67 КБ C99→WASM SIMD</strong> рушії з вбудованим словником українських наголосів. Працює без інтернету, без ONNX Runtime і без сервера."
+        "Повна автономна версія <strong>v7.6 Zero-Click H+N</strong> на власному <strong>78 КБ C99→WASM SIMD</strong> рушії з вбудованим словником українських наголосів. Працює без інтернету, без ONNX Runtime і без сервера."
         if has_dict else
-        "Ультракомпактна автономна версія <strong>v7.4 Dual-Band</strong> (<strong>~1,6 МБ</strong>) на власному <strong>67 КБ C99→WASM SIMD</strong> рушії (0% ONNX Runtime, 0% інтернету). Для багатоскладових слів ставте наголос кнопкою «´ наголос»."
+        "Ультракомпактна автономна версія <strong>v7.6 Zero-Click H+N</strong> (<strong>~1,7 МБ</strong>) на власному <strong>78 КБ C99→WASM SIMD</strong> рушії (0% ONNX Runtime, 0% інтернету). Для багатоскладових слів ставте наголос кнопкою «´ наголос»."
     )
     stress_line = f'const STRESS_GZ_B64 = "{stress_b64}";' if has_dict else "const STRESS_GZ_B64 = null;"
 
@@ -26,7 +26,7 @@ def build_wasm_html(meta: dict, wasm_b64: str, weights_b64: str, uk_js: str, str
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>liltts-nano — Автономний український TTS (54 КБ WASM SIMD)</title>
+<title>liltts-nano — Автономний український TTS (78 КБ WASM SIMD)</title>
 <style>
 :root {{
   color-scheme: light dark;
@@ -609,7 +609,7 @@ async function init() {{
     window.offlineReady = true;
     window.offlineLoadSec = Number(dt);
     window.offlineDictOk = dictOk;
-    show(`Готово за ${{dt}} с (v7.4 Dual-Band · 67 КБ WASM SIMD${{dictOk ? " + автонаголос" : ""}}).`);
+    show(`Готово за ${{dt}} с (v7.6 Zero-Click H+N · 78 КБ WASM SIMD${{dictOk ? " + автонаголос" : ""}}).`);
   }} catch (err) {{
     show("Помилка запуску WASM: " + (err && err.message ? err.message : String(err)));
   }}
@@ -624,9 +624,9 @@ init();
 
 def main():
     os.makedirs("liltts-nano/offline", exist_ok=True)
-    meta = json.load(open("liltts-nano/wasm_engine/v74_meta.json", encoding="utf-8"))
-    wasm_b64 = base64.b64encode(open("liltts-nano/wasm_engine/liltts_v74.wasm", "rb").read()).decode("ascii")
-    weights_b64 = base64.b64encode(open("liltts-nano/wasm_engine/v74_weights.bin", "rb").read()).decode("ascii")
+    meta = json.load(open("liltts-nano/wasm_engine/v76_meta.json", encoding="utf-8"))
+    wasm_b64 = base64.b64encode(open("liltts-nano/wasm_engine/liltts_v76.wasm", "rb").read()).decode("ascii")
+    weights_b64 = base64.b64encode(open("liltts-nano/wasm_engine/v76_weights.bin", "rb").read()).decode("ascii")
     uk_js = open("liltts-nano/hf_space_v7_wasm/uk-frontend.js", encoding="utf-8").read()
 
     lite_p = "liltts-nano/offline/liltts-nano-wasm-lite.html"

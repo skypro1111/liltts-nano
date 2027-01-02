@@ -1,4 +1,4 @@
-"""High-level Ukrainian text-to-speech inference API for `liltts-nano v7.4 Dual-Band`."""
+"""High-level Ukrainian text-to-speech inference API for `liltts-nano v7.6 Zero-Click True H+N`."""
 
 import os
 import re
@@ -8,14 +8,14 @@ from typing import Dict, Optional, Tuple, Union
 import numpy as np
 import torch
 
-from .model import LilTTSNanoV74, SR
+from .model import LilTTSNanoV76, SR
 from .ukrainian import ACUTE, STRESS, normalize, phrase_words, stress_text
 
 _LAUGH_WORD_RE = re.compile(r"^х[ае]?(?:-х[ае]?)*$", re.IGNORECASE)
 _HAS_LAUGH_RE = re.compile(r"(?:^|[\s,!.?;:—(«\"'])(?:х[ае]?(?:-х[ае]?)+|хаха+|хехе+)", re.IGNORECASE)
 
 
-def load_model(checkpoint_path: Optional[str] = None, device: str = "cpu") -> Tuple[LilTTSNanoV74, dict]:
+def load_model(checkpoint_path: Optional[str] = None, device: str = "cpu") -> Tuple[LilTTSNanoV76, dict]:
     """Load a `liltts-nano` PyTorch checkpoint (auto-downloads from Hugging Face Hub if omitted)."""
     if checkpoint_path is None:
         from huggingface_hub import hf_hub_download
@@ -24,8 +24,8 @@ def load_model(checkpoint_path: Optional[str] = None, device: str = "cpu") -> Tu
     vocab = ckpt["vocab"]
     styles = ckpt["styles"]
     f0_mu, f0_sd = float(ckpt["f0_mu"]), float(ckpt["f0_sd"])
-    model = LilTTSNanoV74(len(vocab), len(styles) - 1, f0_mu, f0_sd).to(device).eval()
-    model.load_state_dict(ckpt["model"])
+    model = LilTTSNanoV76(len(vocab), len(styles) - 1, f0_mu, f0_sd).to(device).eval()
+    model.load_state_dict(ckpt["model"], strict=True)
     meta = {
         "vocab": vocab,
         "styles": styles,
@@ -143,7 +143,7 @@ def _split_sentences(text: str):
 
 
 def synthesize(
-    model: LilTTSNanoV74,
+    model: LilTTSNanoV76,
     meta: dict,
     text: str,
     style: Optional[Union[str, Dict[str, float]]] = None,
@@ -181,6 +181,8 @@ def synthesize(
                     emo[happy_idx] += lv * 0.55
 
         wb = float(np.clip(emo[whisp_idx], 0.0, 1.0)) if whisp_idx >= 0 else 0.0
+        if whisp_idx >= 0 and emo[whisp_idx] > 1.0:
+            emo[whisp_idx] = 1.0  # Keep whisper conditioning in-distribution [0, 1]
         ev = torch.from_numpy(emo).unsqueeze(0).to(device)
         wav = model.synthesize_tokens(
             tids, st, wp, fo, ev,

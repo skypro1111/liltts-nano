@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liltts-nano"
-version = "0.1.0"
-description = "Ultra-compact ~1 MB Ukrainian expressive Text-to-Speech (v7.4 Dual-Band + 67 KB C99 WASM SIMD engine)"
+version = "0.2.0"
+description = "Ultra-compact ~1 MB Ukrainian expressive Text-to-Speech (v7.6 Zero-Click True H+N + 78 KB C99 WASM SIMD engine)"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"

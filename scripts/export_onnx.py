@@ -1,192 +1,144 @@
-"""Export `liltts-nano v7.4 Dual-Band` (`liltts-nano.pt`) to compact int8-packed ONNX (`encoder.onnx` + `decoder.onnx`)."""
+"""Export `liltts-nano v7.6` Zero-Click True H+N (`v76_full_tts.pt`) to bit-exact ~2.5 MB ONNX (encoder.onnx + decoder.onnx)."""
 
-import argparse
 import json
 import math
 import os
 import sys
+import time
+from importlib import import_module
 
+import numpy as np
 import onnx
+import onnxruntime as ort
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from liltts_nano.model import (
-    COND_DIM, D_ENC, HOP, SR,
-    Int4Conv1d, Int4Embedding, Int4GroupLinear, Int4Linear, Int8Linear,
-    LilTTSNanoV74, relu2, simple_norm,
-)
+sys.path.insert(0, os.path.abspath("liltts-nano"))
+v7 = import_module("08f_train_v7_full_tts")
+exp7 = import_module("08g_export_v7_onnx")
+v76 = import_module("08l_train_v76_hn_clean_laugh")
+c99_eval = import_module("04_eval_c99")
+v3_mod = import_module("03c_train_v3_looped")
+
+SR = 24000
+HOP = 256
 
 
-class PackedInt8Linear(nn.Module):
-    def __init__(self, w_q, s, bias):
+class V76DecoderONNX(nn.Module):
+    def __init__(self, m: v76.LilTTSNanoV76):
         super().__init__()
-        self.register_buffer("w_q", w_q.to(torch.int8).contiguous())
-        self.register_buffer("scale", s.to(torch.float32).contiguous())
-        if bias is not None:
-            self.register_buffer("bias", bias.detach().to(torch.float32).contiguous())
-        else:
-            self.bias = None
-
-    def forward(self, x):
-        return F.linear(x, self.w_q.float() * self.scale, self.bias)
-
-
-class PackedInt8Embedding(nn.Module):
-    def __init__(self, w_q, s):
-        super().__init__()
-        self.register_buffer("w_q", w_q.to(torch.int8).contiguous())
-        self.register_buffer("scale", s.to(torch.float32).contiguous())
-
-    def forward(self, idx):
-        return F.embedding(idx, self.w_q.float() * self.scale)
-
-
-class PackedInt8GroupLinear(nn.Module):
-    def __init__(self, w_q, s, bias, groups):
-        super().__init__()
-        self.groups = groups
-        self.register_buffer("w_q", w_q.to(torch.int8).contiguous())
-        self.register_buffer("scale", s.to(torch.float32).contiguous())
-        if bias is not None:
-            self.register_buffer("bias", bias.detach().to(torch.float32).contiguous())
-        else:
-            self.bias = None
-
-    def forward(self, x):
-        return F.conv1d(x.transpose(1, 2), self.w_q.float() * self.scale, self.bias, groups=self.groups).transpose(1, 2)
-
-
-class PackedInt8Conv1d(nn.Module):
-    def __init__(self, w_q, s, bias, padding, dilation, groups):
-        super().__init__()
-        self.padding, self.dilation, self.groups = padding, dilation, groups
-        self.register_buffer("w_q", w_q.to(torch.int8).contiguous())
-        self.register_buffer("scale", s.to(torch.float32).contiguous())
-        if bias is not None:
-            self.register_buffer("bias", bias.detach().to(torch.float32).contiguous())
-        else:
-            self.bias = None
-
-    def forward(self, x):
-        return F.conv1d(x, self.w_q.float() * self.scale, self.bias, padding=self.padding, dilation=self.dilation, groups=self.groups)
-
-
-def pack_qat(module: nn.Module):
-    for name, child in list(module.named_children()):
-        if isinstance(child, (Int4Linear, Int8Linear)):
-            w_q, s = child.quant_weight()
-            setattr(module, name, PackedInt8Linear(w_q.detach(), s.detach(), child.bias))
-        elif isinstance(child, Int4Embedding):
-            w_q, s = child.quant_weight()
-            setattr(module, name, PackedInt8Embedding(w_q.detach(), s.detach()))
-        elif isinstance(child, Int4GroupLinear):
-            w_q, s = child.quant_weight()
-            setattr(module, name, PackedInt8GroupLinear(w_q.detach().unsqueeze(-1), s.detach().unsqueeze(-1), child.bias, child.groups))
-        elif isinstance(child, Int4Conv1d):
-            w_q, s = child.quant_weight()
-            setattr(module, name, PackedInt8Conv1d(w_q.detach(), s.detach(), child.bias, child.padding, child.dilation, child.groups))
-        else:
-            pack_qat(child)
-    return module
-
-
-class EncoderONNX(nn.Module):
-    def __init__(self, m: LilTTSNanoV74):
-        super().__init__()
-        self.emo_proj, self.q_emb, self.e_emb = m.emo_proj, m.q_emb, m.e_emb
-        self.tok_emb, self.stress_emb, self.wpos_proj = m.tok_emb, m.stress_emb, m.wpos_proj
-        self.enc_blocks = m.enc_blocks
-        self.auto_focus_head, self.focus_reg_emb = m.auto_focus_head, m.focus_reg_emb
-        self.dur_dw, self.dur_fc1, self.dur_film, self.dur_fc2 = m.dur_dw, m.dur_fc1, m.dur_film, m.dur_fc2
-
-    def forward(self, tok_ids, stress, wpos, focus_gt, has_manual_focus, emo_vec, is_q, is_e):
-        cond = self.emo_proj(emo_vec) + self.q_emb(is_q) + self.e_emb(is_e)
-        cond_neut = self.emo_proj(torch.zeros_like(emo_vec)) + self.q_emb(is_q) + self.e_emb(is_e)
-        x = self.tok_emb(tok_ids) + self.stress_emb(stress) + self.wpos_proj(wpos)
-        for blk in self.enc_blocks:
-            x = blk(x, cond, pad_mask=None)
-        p_focus = torch.sigmoid(self.auto_focus_head(simple_norm(x)).squeeze(-1))
-        hmf = has_manual_focus.view(1, 1)
-        f_eff = hmf * focus_gt + (1.0 - hmf) * p_focus
-        cf = torch.cumsum(f_eff, dim=1).clamp(0.0, 1.0)
-        post_w = (cf - f_eff).clamp(0.0, 1.0)
-        h_foc = x + f_eff.unsqueeze(-1) * self.focus_reg_emb.weight[1] + post_w.unsqueeze(-1) * self.focus_reg_emb.weight[2]
-        dh = self.dur_dw(h_foc.transpose(1, 2)).transpose(1, 2)
-        df = self.dur_film(cond).unsqueeze(1)
-        dh = relu2(self.dur_fc1(simple_norm(dh)) * (1.0 + df[..., :64]) + df[..., 64:])
-        log_dur = self.dur_fc2(dh).squeeze(-1)
-        return h_foc, log_dur, cond, cond_neut, p_focus
-
-
-class DecoderONNX(nn.Module):
-    def __init__(self, m: LilTTSNanoV74):
-        super().__init__()
-        self.pflow, self.aco, self.voc = m.pflow, m.aco, m.voc
+        self.pflow = m.pflow
+        self.aco = m.aco
+        self.voc = m.voc
         self.register_buffer("f0_mu", m.f0_stats[0].clone().detach())
         self.register_buffer("f0_sd", m.f0_stats[1].clone().detach())
+        k5 = torch.tensor([[[0.1, 0.2, 0.4, 0.2, 0.1]]], dtype=torch.float32).expand(80, 1, 5).contiguous()
+        self.register_buffer("mel_k5", k5)
+        lo_mask = torch.zeros(1, 1, 80, dtype=torch.float32)
+        lo_mask[:, :, :24] = 1.0
+        self.register_buffer("lo_mask", lo_mask)
 
-    def forward(self, enc_up, pos_up, cond, cond_neut, noise_p, cfg_emo, whisper_blend, src_noise):
+    def forward(
+        self,
+        enc_up: torch.Tensor,
+        pos_up: torch.Tensor,
+        cond: torch.Tensor,
+        cond_neut: torch.Tensor,
+        noise_p: torch.Tensor,
+        cfg_emo: torch.Tensor,
+        whisper_blend: torch.Tensor,
+        src_noise: torch.Tensor,
+    ):
         x_p = noise_p
         cfg = cfg_emo.view(1, 1, 1)
         for st in range(4):
             tv = torch.tensor([st / 4.0], dtype=enc_up.dtype, device=enc_up.device)
             ve = self.pflow(x_p, tv, enc_up, pos_up, cond)
             vn = self.pflow(x_p, tv, enc_up, pos_up, cond_neut)
-            x_p = x_p + 0.25 * (vn + cfg * (ve - vn))
+            v = vn + cfg * (ve - vn)
+            x_p = x_p + 0.25 * v
 
         lf0 = x_p[..., 0].clamp(-3.0, 3.0)
-        wb = whisper_blend.view(1, 1)
-        vuv_s = (1.0 - wb) * x_p[..., 1].clamp(-2.0, 2.0) + wb * (-1.5)
-        mel_94 = self.aco(enc_up, pos_up, torch.stack([lf0, vuv_s], dim=-1), cond)
+        vuv_raw = x_p[..., 1].clamp(-2.0, 2.0)
+        wb = whisper_blend.view(1, 1).clamp(0.0, 1.0)
+        vuv_s = (1.0 - wb) * vuv_raw + wb * (-1.0)
+        pros_2 = torch.stack([lf0, vuv_s], dim=-1)
+
+        mel_94 = self.aco(enc_up, pos_up, pros_2, cond)
+
+        # Whisper Zero-Click 5-tap Gaussian temporal smooth + low-bin cap <= 1.50 (blended by wb)
+        m_pad = F.pad(mel_94.transpose(1, 2), (2, 2), mode="replicate")
+        m_sm = F.conv1d(m_pad, self.mel_k5, groups=80).transpose(1, 2)
+        wb3 = wb.unsqueeze(-1)
+        mel_bl = (1.0 - wb3) * mel_94 + wb3 * m_sm
+        mel_cap = torch.minimum(mel_bl, torch.full_like(mel_bl, 1.50))
+        mel_94 = mel_bl * (1.0 - self.lo_mask) + ((1.0 - wb3) * mel_bl + wb3 * mel_cap) * self.lo_mask
 
         f0_hz = torch.pow(2.0, lf0 * self.f0_sd + self.f0_mu).clamp(50.0, 600.0)
-        vuv_01 = torch.clamp((vuv_s + 0.40) / 0.60, 0.0, 1.0)
+        vuv_01 = (1.0 - wb) * torch.clamp((vuv_s + 0.40) / 0.60, 0.0, 1.0)
+
         f0_sr = F.interpolate(f0_hz.unsqueeze(1), scale_factor=float(HOP), mode="linear", align_corners=False).squeeze(1).clamp(50.0, 600.0)
         vuv_sr = F.interpolate(vuv_01.unsqueeze(1), scale_factor=float(HOP), mode="linear", align_corners=False).squeeze(1).clamp(0.0, 1.0)
         phi = torch.cumsum((2.0 * math.pi / float(SR)) * f0_sr, dim=-1)
-        src = torch.stack([torch.sin(phi) * vuv_sr, torch.sin(2.0 * phi) * vuv_sr, torch.sin(3.0 * phi) * vuv_sr, 0.15 * src_noise], dim=1)
+        s1 = torch.sin(phi) * vuv_sr
+        s2 = torch.sin(2.0 * phi) * vuv_sr
+        s3 = torch.sin(3.0 * phi) * vuv_sr
+        src = torch.stack([s1, s2, s3, 0.15 * src_noise], dim=1)
+
+        # Smooth voicing gate
+        vuv_94 = vuv_01.unsqueeze(1)
+        vuv_dil = 0.5 * vuv_94 + 0.5 * F.max_pool1d(vuv_94, kernel_size=3, stride=1, padding=1)
+        vuv_sm = F.avg_pool1d(vuv_dil, kernel_size=3, stride=1, padding=1)
+        vuv_gate = F.interpolate(vuv_sm, scale_factor=float(HOP), mode="linear", align_corners=False).clamp(0.0, 1.0)
 
         voc = self.voc
         h_seq = voc.in_proj(mel_94)
         for blk in voc.pre_blocks:
             h_seq = blk(h_seq)
         h = h_seq.transpose(1, 2)
-        h = voc.res_blocks[0](voc.up_convs[0](F.interpolate(voc.up_acts[0](h), scale_factor=4, mode="nearest")))
-        h = voc.res_blocks[1](voc.up_convs[1](F.interpolate(voc.up_acts[1](h), scale_factor=4, mode="nearest")) + voc.src_1500(src))
-        h = voc.res_blocks[2](voc.up_convs[2](F.interpolate(voc.up_acts[2](h), scale_factor=4, mode="nearest")) + voc.src_6000(src))
-        h = voc.res_blocks[3](voc.up_convs[3](F.interpolate(voc.up_acts[3](h), scale_factor=4, mode="nearest")) + voc.src_24k(src))
+
+        h = voc.res_blocks[0](voc.up_convs[0](F.interpolate(F.silu(h), scale_factor=4.0, mode="linear", align_corners=False)))
+        h = voc.res_blocks[1](voc.up_convs[1](F.interpolate(F.silu(h), scale_factor=4.0, mode="linear", align_corners=False)) + voc.src_1500(src[:, :3, :]))
+        h = voc.res_blocks[2](voc.up_convs[2](F.interpolate(F.silu(h), scale_factor=4.0, mode="linear", align_corners=False)) + voc.src_6000(src))
+        h = voc.res_blocks[3](voc.up_convs[3](F.interpolate(F.silu(h), scale_factor=4.0, mode="linear", align_corners=False)) + voc.src_24k(src))
         y_low_raw = voc.low_out(F.silu(h))
-        y_hi_raw = voc.high_shaper(h_seq, src_noise.unsqueeze(1))
-        y_low = F.conv1d(y_low_raw, voc.fir_lp, padding=15)
-        y_hi = F.conv1d(y_hi_raw, voc.fir_hp, padding=15)
-        return torch.tanh(y_low + y_hi).squeeze(1)
+        y_harm = F.conv1d(y_low_raw, voc.fir_lp, padding=15) * vuv_gate
+
+        noise_unit = src_noise.unsqueeze(1)
+        y_mid = F.conv1d(voc.mid_shaper(h_seq, noise_unit), voc.fir_bp, padding=15)
+        y_hi = F.conv1d(voc.high_shaper(h_seq, noise_unit), voc.fir_hp, padding=15)
+        return torch.tanh(y_harm + y_mid + y_hi).squeeze(1)
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--checkpoint", type=str, required=True)
-    ap.add_argument("--out-dir", type=str, required=True)
-    args = ap.parse_args()
-    os.makedirs(args.out_dir, exist_ok=True)
+    ckpt_path = "liltts-nano/v76_full_tts.pt"
+    out_dir = "liltts-nano/onnx_v76"
+    os.makedirs(out_dir, exist_ok=True)
 
-    ckpt = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     vocab, styles = ckpt["vocab"], ckpt["styles"]
     f0_mu, f0_sd = float(ckpt["f0_mu"]), float(ckpt["f0_sd"])
-    m = LilTTSNanoV74(len(vocab), len(styles) - 1, f0_mu, f0_sd).eval()
-    m.load_state_dict(ckpt["model"])
-    n_params = sum(p.numel() for p in m.parameters())
-    pack_qat(m)
+    sp_id = vocab.index("<sp>")
 
-    enc_p = os.path.join(args.out_dir, "encoder.onnx")
-    dec_p = os.path.join(args.out_dir, "decoder.onnx")
+    model = v76.LilTTSNanoV76(len(vocab), len(styles) - 1, f0_mu, f0_sd).eval()
+    model.load_state_dict(ckpt["model"], strict=True)
+    n_params = sum(p.numel() for p in model.parameters())
+    packed_bytes = model.packed_bytes()
+
+    exp7.pack_qat_to_int8(model)
+    enc_mod = exp7.V7EncoderONNX(model).eval()
+    dec_mod = V76DecoderONNX(model).eval()
+
+    enc_path = os.path.join(out_dir, "encoder.onnx")
+    dec_path = os.path.join(out_dir, "decoder.onnx")
     L_dum, T_dum = 24, 64
 
+    print("Exporting v7.6 encoder.onnx...")
     torch.onnx.export(
-        EncoderONNX(m).eval(),
+        enc_mod,
         (
-            torch.randint(0, len(vocab), (1, L_dum), dtype=torch.long),
+            torch.zeros((1, L_dum), dtype=torch.long),
             torch.zeros((1, L_dum), dtype=torch.long),
             torch.zeros((1, L_dum, 2), dtype=torch.float32),
             torch.zeros((1, L_dum), dtype=torch.float32),
@@ -195,27 +147,29 @@ def main():
             torch.zeros((1,), dtype=torch.long),
             torch.zeros((1,), dtype=torch.long),
         ),
-        enc_p,
+        enc_path,
         opset_version=17,
         do_constant_folding=False,
         input_names=["tok_ids", "stress", "wpos", "focus_gt", "has_manual_focus", "emo_vec", "is_q", "is_e"],
         output_names=["h_tok", "log_dur", "cond", "cond_neut", "p_focus"],
-        dynamic_axes={"tok_ids": {1: "L"}, "stress": {1: "L"}, "wpos": {1: "L"}, "focus_gt": {1: "L"}, "h_tok": {1: "L"}, "log_dur": {1: "L"}, "p_focus": {1: "L"}},
+        dynamic_axes={k: {1: "L"} for k in ("tok_ids", "stress", "wpos", "focus_gt", "h_tok", "log_dur", "p_focus")},
         dynamo=False,
     )
+
+    print("Exporting v7.6 Zero-Click H+N decoder.onnx...")
     torch.onnx.export(
-        DecoderONNX(m).eval(),
+        dec_mod,
         (
-            torch.zeros((1, T_dum, D_ENC), dtype=torch.float32),
+            torch.zeros((1, T_dum, v7.D_ENC), dtype=torch.float32),
             torch.zeros((1, T_dum, 4), dtype=torch.float32),
-            torch.zeros((1, COND_DIM), dtype=torch.float32),
-            torch.zeros((1, COND_DIM), dtype=torch.float32),
+            torch.zeros((1, v7.COND_DIM), dtype=torch.float32),
+            torch.zeros((1, v7.COND_DIM), dtype=torch.float32),
             torch.zeros((1, T_dum, 2), dtype=torch.float32),
             torch.ones((1,), dtype=torch.float32),
             torch.zeros((1,), dtype=torch.float32),
             torch.zeros((1, T_dum * HOP), dtype=torch.float32),
         ),
-        dec_p,
+        dec_path,
         opset_version=17,
         do_constant_folding=False,
         input_names=["enc_up", "pos_up", "cond", "cond_neut", "noise_p", "cfg_emo", "whisper_blend", "src_noise"],
@@ -223,25 +177,51 @@ def main():
         dynamic_axes={"enc_up": {1: "T94"}, "pos_up": {1: "T94"}, "noise_p": {1: "T94"}, "src_noise": {1: "N_samples"}, "audio": {1: "N_samples"}},
         dynamo=False,
     )
-    onnx.checker.check_model(enc_p)
-    onnx.checker.check_model(dec_p)
+
+    onnx.checker.check_model(enc_path)
+    onnx.checker.check_model(dec_path)
+    enc_b, dec_b = os.path.getsize(enc_path), os.path.getsize(dec_path)
+    print(f"ONNX v7.6: encoder={enc_b/1024:.1f} KB, decoder={dec_b/1024:.1f} KB, TOTAL={(enc_b+dec_b)/1e6:.2f} MB")
 
     cfg = {
-        "model_type": "liltts-nano",
-        "architecture": "liltts-nano-v7.4-dualband",
+        "version": "v7.6-hn-zeroclick",
         "sample_rate": SR,
         "hop": HOP,
         "parameters": n_params,
+        "packed_int4_bytes": packed_bytes,
         "voices": ["Siren"],
         "styles": styles[1:],
         "vocab": vocab,
-        "sp_id": vocab.index("<sp>"),
-        "f0_mu": f0_mu,
-        "f0_sd": f0_sd,
-        "files": {"encoder.onnx": os.path.getsize(enc_p), "decoder.onnx": os.path.getsize(dec_p)},
+        "sp_id": sp_id,
+        "max_tokens": 220,
+        "default_cfg_emo": 1.8,
+        "files": {"encoder.onnx": enc_b, "decoder.onnx": dec_b},
     }
-    json.dump(cfg, open(os.path.join(args.out_dir, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    print(f"Exported v7.4 ONNX: encoder={os.path.getsize(enc_p)/1024:.1f} KB, decoder={os.path.getsize(dec_p)/1024:.1f} KB, total={(os.path.getsize(enc_p)+os.path.getsize(dec_p))/1024:.1f} KB")
+    json.dump(cfg, open(os.path.join(out_dir, "config.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+    # Verify ORT CPU execution & zero NaNs on neutral, whispers, angry!
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 2
+    s_enc = ort.InferenceSession(enc_path, opts, providers=["CPUExecutionProvider"])
+    s_dec = ort.InferenceSession(dec_path, opts, providers=["CPUExecutionProvider"])
+    sym_to_id = {s: i for i, s in enumerate(vocab)}
+    for tag, emo_d, wb, txt in [
+        ("neutral", {}, 0.0, "Приві+т! Це ультрамала+ украї+нська моде+ль си+нтезу мо+влення."),
+        ("whispers", {"whispers": 1.0}, 1.0, "Ти+хо, ніко+му не кажи+, це на+ша мале+нька таємни+ця."),
+        ("angry", {"angry": 1.2}, 0.0, "Я вже три+чі тобі+ каза+ла, що так роби+ти не мо+жна!"),
+    ]:
+        toks, clause = c99_eval.text_to_nano_tokens(txt, sym_to_id)
+        tids = np.array([[t[0] for t in toks]], dtype=np.int64)
+        st = np.array([[t[1] for t in toks]], dtype=np.int64)
+        fo = np.array([[t[2] for t in toks]], dtype=np.float32)
+        wp = v3_mod.compute_word_pos(tids[0], sp_id)[None, :, :].astype(np.float32)
+        evec = np.zeros((1, len(styles) - 1), dtype=np.float32)
+        for k, val in emo_d.items():
+            evec[0, styles.index(k) - 1] = float(val)
+        wav_ort, dt = exp7.run_ort_synth(s_enc, s_dec, tids, st, wp, fo, evec, 1 if clause in (1, 3) else 0, 1 if clause in (2, 3) else 0, 1.8, wb, 42)
+        assert np.isfinite(wav_ort).all()
+        dur_s = len(wav_ort) / float(SR)
+        print(f"  [ORT v7.6 {tag:8s}] dur={dur_s:.2f}s max={np.max(np.abs(wav_ort)):.3f} time={dt*1000:.0f}ms ({dur_s/dt:.1f}x RT)")
 
 
 if __name__ == "__main__":

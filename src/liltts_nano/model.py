@@ -362,30 +362,59 @@ def make_smooth_sine_source(f0_100: torch.Tensor, vuv_100: torch.Tensor, n_sampl
     return torch.stack([torch.sin(phi) * vuv_sr, torch.sin(2.0 * phi) * vuv_sr, torch.sin(3.0 * phi) * vuv_sr, 0.15 * noise], dim=1)
 
 
-class DualBandAntiAliasHiFiGAN(nn.Module):
+class MidBandStochasticShaper(nn.Module):
+    """~11 KB zero-bias linear-time-varying multiplicative noise shaper for 0.22-4.8 kHz (ZERO DC pop / click leak)."""
+
+    def __init__(self, feat_dim: int = 160, ch: int = 24):
+        super().__init__()
+        self.ch = ch
+        self.env_head = Int8Linear(feat_dim, ch * 2, bias=True)
+        self.n_in = nn.Conv1d(1, ch, kernel_size=15, padding=7, bias=False)
+        self.n_dw1 = nn.Conv1d(ch, ch, kernel_size=15, dilation=2, padding=14, groups=ch, bias=False)
+        self.n_dw2 = nn.Conv1d(ch, ch, kernel_size=15, dilation=4, padding=28, groups=ch, bias=False)
+        self.n_pw = nn.Conv1d(ch, ch, kernel_size=1, bias=False)
+        self.n_out = nn.Conv1d(ch, 1, kernel_size=9, padding=4, bias=False)
+
+    def forward(self, h_94: torch.Tensor, noise_24k: torch.Tensor) -> torch.Tensor:
+        N_pad = noise_24k.shape[-1]
+        env_raw = self.env_head(h_94).transpose(1, 2)
+        env_sr = F.interpolate(env_raw, size=N_pad, mode="linear", align_corners=False)
+        g1 = F.softplus(env_sr[:, :self.ch, :] - 1.5)
+        g2 = F.softplus(env_sr[:, self.ch:, :] - 1.5)
+        x = self.n_in(noise_24k) * g1
+        x = x + self.n_dw1(x)
+        x = self.n_pw(x + self.n_dw2(x)) * g2
+        return self.n_out(x)
+
+
+class ZeroClickHNHiFiGAN(nn.Module):
+    """~293 KB Zero-Click, Zero-Sawtooth True Harmonic + Dual-Band Multiplicative Noise (H+N) Vocoder."""
+
     def __init__(self, in_dim: int = N_MELS):
         super().__init__()
         self.in_proj = Int8Linear(in_dim, 160, bias=True)
         self.pre_blocks = nn.ModuleList([ShuffleConvNeXtBlock(160, 320, dilation=1), ShuffleConvNeXtBlock(160, 320, dilation=2)])
-        self.up_acts = nn.ModuleList([Snake1d(160), Snake1d(128), nn.SiLU(), nn.SiLU()])
         self.up_convs = nn.ModuleList([
             Int4Conv1d(160, 128, kernel=9), Int4Conv1d(128, 64, kernel=9),
             Int4Conv1d(64, 48, kernel=9), Int4Conv1d(48, 24, kernel=9),
         ])
         self.res_blocks = nn.ModuleList([
-            nn.Sequential(DWSepResBlock(128, 3, (1, 3)), DWSepResBlock(128, 7, (1, 3))),
-            nn.Sequential(DWSepResBlock(64, 3, (1, 3)), DWSepResBlock(64, 7, (1, 3))),
+            nn.Sequential(SiLUDWSepResBlock(128, 3, (1, 3)), SiLUDWSepResBlock(128, 7, (1, 3))),
+            nn.Sequential(SiLUDWSepResBlock(64, 3, (1, 3)), SiLUDWSepResBlock(64, 7, (1, 3))),
             nn.Sequential(SiLUDWSepResBlock(48, 3, (1, 3)), SiLUDWSepResBlock(48, 7, (1, 3))),
             nn.Sequential(SiLUDWSepResBlock(24, 5, (1, 3)), SiLUDWSepResBlock(24, 9, (1, 3))),
         ])
-        self.src_1500 = nn.Conv1d(4, 64, kernel_size=16, stride=16, padding=0)
+        self.src_1500 = nn.Conv1d(3, 64, kernel_size=16, stride=16, padding=0)
         self.src_6000 = nn.Conv1d(4, 48, kernel_size=4, stride=4, padding=0)
         self.src_24k = nn.Conv1d(4, 24, kernel_size=7, stride=1, padding=3)
         self.low_out = nn.Conv1d(24, 1, kernel_size=7, padding=3)
+        self.mid_shaper = MidBandStochasticShaper(feat_dim=160, ch=24)
         self.high_shaper = HighBandStochasticShaper(feat_dim=160, ch=16)
-        h_lp, h_hp = design_kaiser_lp_fir(num_taps=31, fc_hz=4800.0, sr=SR, beta=6.0)
-        self.register_buffer("fir_lp", h_lp)
-        self.register_buffer("fir_hp", h_hp)
+        h_lp48, h_hp48 = design_kaiser_lp_fir(num_taps=31, fc_hz=4800.0, sr=SR, beta=6.0)
+        h_lp02, _ = design_kaiser_lp_fir(num_taps=31, fc_hz=220.0, sr=SR, beta=6.0)
+        self.register_buffer("fir_lp", h_lp48)
+        self.register_buffer("fir_bp", h_lp48 - h_lp02)
+        self.register_buffer("fir_hp", h_hp48)
 
     def forward(self, feat_94: torch.Tensor, f0_100: torch.Tensor, vuv_100: torch.Tensor, target_samples: int, seed: int = None) -> torch.Tensor:
         T_94 = feat_94.shape[1]
@@ -396,19 +425,28 @@ class DualBandAntiAliasHiFiGAN(nn.Module):
         h = h_seq.transpose(1, 2)
         src = make_smooth_sine_source(f0_100, vuv_100, N_pad, training=self.training, seed=seed).to(h.dtype)
 
-        h = self.res_blocks[0](self.up_convs[0](F.interpolate(self.up_acts[0](h), scale_factor=4, mode="nearest")))
-        h = self.res_blocks[1](self.up_convs[1](F.interpolate(self.up_acts[1](h), scale_factor=4, mode="nearest")) + self.src_1500(src))
-        h = self.res_blocks[2](self.up_convs[2](F.interpolate(self.up_acts[2](h), scale_factor=4, mode="nearest")) + self.src_6000(src))
-        h = self.res_blocks[3](self.up_convs[3](F.interpolate(self.up_acts[3](h), scale_factor=4, mode="nearest")) + self.src_24k(src))
+        vuv_94 = F.interpolate(vuv_100.unsqueeze(1).float(), size=T_94, mode="linear", align_corners=False).clamp(0.0, 1.0)
+        vuv_dil = 0.5 * vuv_94 + 0.5 * F.max_pool1d(vuv_94, kernel_size=3, stride=1, padding=1)
+        vuv_sm = F.avg_pool1d(vuv_dil, kernel_size=3, stride=1, padding=1)
+        vuv_gate = F.interpolate(vuv_sm, size=N_pad, mode="linear", align_corners=False).clamp(0.0, 1.0).to(h.dtype)
 
-        y_low_raw = self.low_out(F.silu(h))
-        y_hi_raw = self.high_shaper(h_seq, src[:, 3:4, :] * (1.0 / 0.15))
-        y_low = F.conv1d(y_low_raw, self.fir_lp.to(y_low_raw.dtype), padding=15)
-        y_hi = F.conv1d(y_hi_raw, self.fir_hp.to(y_hi_raw.dtype), padding=15)
-        return torch.tanh(y_low + y_hi).squeeze(1)[:, :target_samples]
+        noise_unit = src[:, 3:4, :] * (1.0 / 0.15)
+        y_mid = F.conv1d(self.mid_shaper(h_seq, noise_unit), self.fir_bp.to(h.dtype), padding=15)
+        y_hi = F.conv1d(self.high_shaper(h_seq, noise_unit), self.fir_hp.to(h.dtype), padding=15)
+
+        if float(vuv_gate.max().item()) > 1e-5:
+            h = self.res_blocks[0](self.up_convs[0](F.interpolate(F.silu(h), scale_factor=4, mode="linear", align_corners=False)))
+            h = self.res_blocks[1](self.up_convs[1](F.interpolate(F.silu(h), scale_factor=4, mode="linear", align_corners=False)) + self.src_1500(src[:, :3, :]))
+            h = self.res_blocks[2](self.up_convs[2](F.interpolate(F.silu(h), scale_factor=4, mode="linear", align_corners=False)) + self.src_6000(src))
+            h = self.res_blocks[3](self.up_convs[3](F.interpolate(F.silu(h), scale_factor=4, mode="linear", align_corners=False)) + self.src_24k(src))
+            y_harm = F.conv1d(self.low_out(F.silu(h)), self.fir_lp.to(h.dtype), padding=15) * vuv_gate
+            out = torch.tanh(y_harm + y_mid + y_hi)
+        else:
+            out = torch.tanh(y_mid + y_hi)
+        return out.squeeze(1)[:, :target_samples]
 
 
-class LilTTSNanoV74(nn.Module):
+class LilTTSNanoV76(nn.Module):
     def __init__(self, vocab_size: int, n_styles: int, f0_mu: float, f0_sd: float):
         super().__init__()
         self.vocab_size = vocab_size
@@ -429,7 +467,7 @@ class LilTTSNanoV74(nn.Module):
         self.dur_fc2 = nn.Linear(64, 1, bias=True)
         self.pflow = UnsharedPitchFlow(D_PROS, H_PROS, COND_DIM)
         self.aco = UnsharedAcousticMelNet(D_ACO, H_ACO, COND_DIM)
-        self.voc = DualBandAntiAliasHiFiGAN(in_dim=N_MELS)
+        self.voc = ZeroClickHNHiFiGAN(in_dim=N_MELS)
 
     def make_cond(self, emo_vec, is_q, is_e):
         return self.emo_proj(emo_vec) + self.q_emb(is_q) + self.e_emb(is_e)
@@ -487,11 +525,22 @@ class LilTTSNanoV74(nn.Module):
 
         lf0 = x_p[..., 0].clamp(-3.0, 3.0)
         wb = float(max(0.0, min(1.0, whisper_blend)))
-        vuv_s = (1.0 - wb) * x_p[..., 1].clamp(-2.0, 2.0) + wb * (-1.5)
+        vuv_s = (1.0 - wb) * x_p[..., 1].clamp(-2.0, 2.0) + wb * (-1.0)
         mel_94 = self.aco(enc_up, pos_up, torch.stack([lf0, vuv_s], dim=-1), cond)
+
+        # Whisper Zero-Click 5-tap Gaussian temporal smoother + low-bin cap <= 1.50
+        if wb > 0.05 and T94 >= 3:
+            k5 = torch.tensor([[[0.1, 0.2, 0.4, 0.2, 0.1]]], dtype=mel_94.dtype, device=device).expand(N_MELS, 1, 5)
+            m_sm = F.conv1d(F.pad(mel_94.transpose(1, 2), (2, 2), mode="replicate"), k5, groups=N_MELS).transpose(1, 2)
+            mel_94 = (1.0 - wb) * mel_94 + wb * m_sm
+            lo_cap = mel_94[:, :, :24].clamp(max=1.50)
+            mel_94 = torch.cat([(1.0 - wb) * mel_94[:, :, :24] + wb * lo_cap, mel_94[:, :, 24:]], dim=-1)
 
         f0_mu, f0_sd = float(self.f0_stats[0]), float(self.f0_stats[1])
         f0_hz = torch.pow(2.0, lf0 * f0_sd + f0_mu).clamp(50.0, 600.0)
-        vuv_01 = torch.clamp((vuv_s + 0.40) / 0.60, 0.0, 1.0)
+        vuv_01 = (1.0 - wb) * torch.clamp((vuv_s + 0.40) / 0.60, 0.0, 1.0)
         wav = self.voc(mel_94, f0_hz, vuv_01, T94 * HOP, seed=seed)
         return wav[0].cpu().numpy()
+
+
+LilTTSNanoV74 = LilTTSNanoV76  # backwards-compatible alias
